@@ -110,6 +110,7 @@
     uniform int uPatchCount;
     uniform vec4 uQuadratic[patchCapacity], uLinear[patchCapacity], uSurface[patchCapacity];
     uniform vec4 uSeamAndAxis[patchCapacity];
+    uniform vec2 uFlashProfile[9];
     in vec3 localPosition;
     in vec3 worldNormal;
     out vec4 result;
@@ -220,6 +221,7 @@
       ey -= opticalNormal*dot(ey,opticalNormal);
       const vec2 taps[4] = vec2[4](vec2(-0.375,-0.125),vec2(0.125,-0.375),
                                    vec2(0.375,0.125),vec2(-0.125,0.375));
+      vec2 flashProfile = uFlashProfile[int(colourAxis)];
       vec4 axisPositions, intensities;
       vec4 sum = vec4(0.0);
       for (int i = 0; i < 4; ++i) {
@@ -230,11 +232,10 @@
         axisPositions[i] = alignment*mix(sight.colourRange.x,sight.colourRange.y,material.b);
         float deviation2 = 1.0-alignment*alignment;
         float patchOrder = smoothstep(0.34,0.78,material.a);
-        float sharpness = mix(25.0,18.0,patchOrder);
-        float flash = 0.13*exp(-4.0*deviation2) + 1.78*exp(-sharpness*deviation2);
-        float reflected = material.a*flash;
-        float accent = smoothstep(0.967,0.995,alignment)*smoothstep(0.66,0.84,material.a);
-        intensities[i] = reflected*mix(0.30,1.0,patchOrder)*(1.0+0.65*accent);
+        float relativeFlash = 1.0/(1.0 + pow(deviation2*flashProfile.x,flashProfile.y));
+        float reflected = 1.91*material.a*relativeFlash;
+        float accent = relativeFlash*relativeFlash*smoothstep(0.66,0.84,material.a);
+        intensities[i] = reflected*mix(0.30,1.0,patchOrder)*(1.0+1.25*accent);
         sum.a += 0.14*material.a+0.62*reflected;
       }
       float lowest = min(min(axisPositions.x,axisPositions.y),min(axisPositions.z,axisPositions.w));
@@ -358,7 +359,7 @@
       float fine = texture(uGrains,matrixUV + vec2(0.14,0.03)).a;
       vec3 body = mix(vec3(0.005,0.011,0.018), vec3(0.051,0.088,0.112),cloud);
       body += vec3(0.019,0.011,0.027)*fine;
-      body *= 0.53 + 0.47*facing;
+      body *= 0.20*(0.53 + 0.47*facing);
 
       vec3 reflection = reflect(-eye,n);
       vec3 keyAxis = normalize(vec3(-0.73,0.85,0.62));
@@ -552,6 +553,7 @@
     gl.uniform4fv(gl.getUniformLocation(program, "uLinear[0]"), linear);
     gl.uniform4fv(gl.getUniformLocation(program, "uSurface[0]"), surface);
     gl.uniform4fv(gl.getUniformLocation(program, "uSeamAndAxis[0]"), seamAndAxis);
+    gl.uniform2fv(gl.getUniformLocation(program, "uFlashProfile[0]"), flashProfiles);
     gl.uniform1i(gl.getUniformLocation(program, "uPatchCount"), surface.length/4);
   }
 
@@ -629,6 +631,13 @@
     }
     return points;
   });
+
+  // One angular response per physical surface, shared by both halves of a fold.
+  const flashProfiles = new Float32Array(colourPaths.flatMap(() => {
+    const halfAngle = (8 + 8*Math.random())*Math.PI/180;
+    const slope = 0.90 + 1.90*Math.random();
+    return [1/Math.sin(halfAngle)**2, slope];
+  }));
 
   function uploadSpectrum(gl) {
     // Texel centres span 389–718 nm. RGB is linear light stored at 1/1.25 scale.
